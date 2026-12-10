@@ -42,7 +42,7 @@ help:
 	@echo
 	@echo 'Targets:'
 	@echo '  make app                       build $(APP)'
-	@echo '  make install                   install to $(APPDIR) and link into $(PREFIX)/bin'
+	@echo '  make install                   install to $(APPDIR) and link into $(DESTDIR)$(PREFIX)/bin'
 	@echo '  make uninstall                 remove both'
 	@echo '  make icon ICON=path/to.png     build a copy with your own icon'
 	@echo '           [APP_NAME=my-tool]    (see "Custom icons" in the README)'
@@ -54,7 +54,7 @@ help:
 	@echo '           [PUBLISH=1]           also push the tag, release and gem'
 	@echo '  make clean                     remove $(BUILD_DIR)'
 	@echo
-	@echo 'install may need sudo, depending on $(APPDIR) and $(PREFIX).'
+	@echo 'install may need sudo, depending on $(APPDIR) and $(DESTDIR)$(PREFIX).'
 
 .PHONY: app
 app:
@@ -82,14 +82,14 @@ install: app
 	@echo '==> installing to $(APPDIR)'
 	rm -rf '$(APPDIR)/$(NAME).app'
 	cp -R '$(APP)' '$(APPDIR)/'
-	mkdir -p '$(PREFIX)/bin'
-	ln -sf '$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(PREFIX)/bin/$(NAME)'
-	@echo '==> $(PREFIX)/bin/$(NAME) -> $(APPDIR)/$(NAME).app'
+	mkdir -p '$(DESTDIR)$(PREFIX)/bin'
+	ln -sf '$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
+	@echo '==> $(DESTDIR)$(PREFIX)/bin/$(NAME) -> $(APPDIR)/$(NAME).app'
 
 .PHONY: uninstall
 uninstall:
 	rm -rf '$(APPDIR)/$(NAME).app'
-	rm -f '$(PREFIX)/bin/$(NAME)'
+	rm -f '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
 
 # There is no API to override a notification's icon; it comes from the app
 # bundle. So a custom icon means a custom bundle, with its own identifier.
