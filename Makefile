@@ -42,7 +42,7 @@ help:
 	@echo
 	@echo 'Targets:'
 	@echo '  make app                       build $(APP)'
-	@echo '  make install                   install to $(APPDIR) and link into $(DESTDIR)$(PREFIX)/bin'
+	@echo '  make install                   install to $(APPDIR) and link into $(PREFIX)/bin'
 	@echo '  make uninstall                 remove both'
 	@echo '  make icon ICON=path/to.png     build a copy with your own icon'
 	@echo '           [APP_NAME=my-tool]    (see "Custom icons" in the README)'
@@ -54,7 +54,8 @@ help:
 	@echo '           [PUBLISH=1]           also push the tag, release and gem'
 	@echo '  make clean                     remove $(BUILD_DIR)'
 	@echo
-	@echo 'install may need sudo, depending on $(APPDIR) and $(DESTDIR)$(PREFIX).'
+	@echo 'install may need sudo, depending on $(APPDIR) and $(PREFIX).'
+	@echo 'for packagers: DESTDIR is available for both $(APPDIR) and $(PREFIX).'
 
 .PHONY: app
 app:
