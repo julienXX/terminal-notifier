@@ -55,6 +55,7 @@ help:
 	@echo '  make clean                     remove $(BUILD_DIR)'
 	@echo
 	@echo 'install may need sudo, depending on $(APPDIR) and $(PREFIX).'
+	@echo 'for packagers: DESTDIR is available for both $(APPDIR) and $(PREFIX).'
 
 .PHONY: app
 app:
@@ -79,17 +80,18 @@ app:
 
 .PHONY: install
 install: app
-	@echo '==> installing to $(APPDIR)'
-	rm -rf '$(APPDIR)/$(NAME).app'
-	cp -R '$(APP)' '$(APPDIR)/'
-	mkdir -p '$(PREFIX)/bin'
-	ln -sf '$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(PREFIX)/bin/$(NAME)'
-	@echo '==> $(PREFIX)/bin/$(NAME) -> $(APPDIR)/$(NAME).app'
+	@echo '==> installing to $(DESTDIR)$(APPDIR)'
+	rm -rf '$(DESTDIR)$(APPDIR)/$(NAME).app'
+	mkdir -p '$(DESTDIR)$(APPDIR)'
+	cp -R '$(APP)' '$(DESTDIR)$(APPDIR)/'
+	mkdir -p '$(DESTDIR)$(PREFIX)/bin'
+	ln -sf '$(DESTDIR)$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
+	@echo '==> $(DESTDIR)$(PREFIX)/bin/$(NAME) -> $(DESTDIR)$(APPDIR)/$(NAME).app'
 
 .PHONY: uninstall
 uninstall:
-	rm -rf '$(APPDIR)/$(NAME).app'
-	rm -f '$(PREFIX)/bin/$(NAME)'
+	rm -rf '$(DESTDIR)$(APPDIR)/$(NAME).app'
+	rm -f '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
 
 # There is no API to override a notification's icon; it comes from the app
 # bundle. So a custom icon means a custom bundle, with its own identifier.
