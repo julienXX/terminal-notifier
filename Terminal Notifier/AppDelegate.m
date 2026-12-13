@@ -186,7 +186,16 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
 @property (nonatomic) BOOL awaitingAuthorization;
 @property (nonatomic) BOOL awaitingResponse;
 @property (nonatomic, strong) NSMutableArray *signalSources;
+// The interactive notification this instance posted and waits on.
+@property (nonatomic, copy) NSString *postedIdentifier;
+@property (nonatomic, copy) UNNotificationContent *postedContent;
 @end
+
+// Per bundle, so copies with their own identifier never trade responses.
+static NSString *TNForwardedResponseName(void)
+{
+  return [[[NSBundle mainBundle] bundleIdentifier] stringByAppendingString:@".forwarded-response"];
+}
 
 @implementation AppDelegate
 
@@ -769,6 +778,20 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
                                            content:content
                                            trigger:options[@"trigger"]];
 
+    if (interactive) {
+      // macOS hands a response to any running instance of this bundle, so other
+      // instances pass ours on (see didReceiveNotificationResponse). Listen first.
+      // withAuthorization runs this block on the main queue.
+      self.postedIdentifier = identifier;
+      self.postedContent = content;
+      [[NSDistributedNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(forwardedResponse:)
+               name:TNForwardedResponseName()
+             object:identifier
+ suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    }
+
     [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
       if (error) {
         TNError(@"Failed to deliver notification: %@", error.localizedDescription);
@@ -965,13 +988,13 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
 
 // Maps a response onto a single line of stdout. Returns NO when the
 // notification was not interactive, so the caller runs the click action.
-- (BOOL)reportInteractiveResponse:(UNNotificationResponse *)response;
+// userText is set only for a reply; userInfo is the answered notification's.
+- (BOOL)reportAction:(NSString *)actionIdentifier
+                text:(NSString *)userText
+            userInfo:(NSDictionary *)userInfo;
 {
-  NSString *actionIdentifier = response.actionIdentifier;
-
-  if ([response isKindOfClass:[UNTextInputNotificationResponse class]]) {
-    [self reportResponse:[(UNTextInputNotificationResponse *)response userText]
-                 andExit:TNExitSuccess];
+  if (userText != nil) {
+    [self reportResponse:userText andExit:TNExitSuccess];
     return YES;
   }
 
@@ -981,7 +1004,7 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
   }
 
   if ([actionIdentifier hasPrefix:@"action-"]) {
-    NSArray<NSString *> *titles = response.notification.request.content.userInfo[@"actions"];
+    NSArray<NSString *> *titles = userInfo[@"actions"];
     NSUInteger index = (NSUInteger)[[actionIdentifier substringFromIndex:7] integerValue];
     NSString *title = (index < titles.count) ? titles[index] : actionIdentifier;
     [self reportResponse:title andExit:TNExitSuccess];
@@ -991,7 +1014,6 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
   // The body was clicked; only reportable when the notification was interactive.
   if ([actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier] &&
       self.awaitingResponse) {
-    NSDictionary *userInfo = response.notification.request.content.userInfo;
     BOOL hasClickAction = userInfo[@"bundleID"] || userInfo[@"command"] || userInfo[@"open"];
     if (!hasClickAction) {
       [self reportResponse:TNResponseClicked andExit:TNExitSuccess];
@@ -1002,13 +1024,17 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
   return NO;
 }
 
-- (void)userActivatedNotification:(UNNotificationResponse *)response;
+static NSString *TNUserText(UNNotificationResponse *response)
 {
-  if ([self reportInteractiveResponse:response]) return;
+  return [response isKindOfClass:[UNTextInputNotificationResponse class]]
+    ? [(UNTextInputNotificationResponse *)response userText]
+    : nil;
+}
 
-  self.launchedFromNotification = YES;
-
-  UNNotificationContent *content = response.notification.request.content;
+// Removes the notification and runs its click action.
+- (BOOL)runClickActionForContent:(UNNotificationContent *)content
+                      identifier:(NSString *)identifier;
+{
   NSDictionary *userInfo = content.userInfo;
 
   NSString *groupID  = userInfo[@"groupID"];
@@ -1017,7 +1043,7 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
   NSString *open     = userInfo[@"open"];
 
   [[UNUserNotificationCenter currentNotificationCenter]
-    removeDeliveredNotificationsWithIdentifiers:@[response.notification.request.identifier]];
+    removeDeliveredNotificationsWithIdentifiers:@[identifier]];
 
   NSLog(@"User activated notification:");
   NSLog(@" group ID: %@", groupID);
@@ -1032,8 +1058,47 @@ static NSString *TNPreviewsName(UNShowPreviewsSetting setting)
   if (bundleID) success &= [self activateAppWithBundleID:bundleID];
   if (command)  success &= [self executeShellCommand:command];
   if (open)     success &= [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:open]];
+  return success;
+}
 
+- (void)userActivatedNotification:(UNNotificationResponse *)response;
+{
+  UNNotificationContent *content = response.notification.request.content;
+  if ([self reportAction:response.actionIdentifier
+                    text:TNUserText(response)
+                userInfo:content.userInfo]) return;
+
+  self.launchedFromNotification = YES;
+  BOOL success = [self runClickActionForContent:content
+                                     identifier:response.notification.request.identifier];
   exit(success ? TNExitSuccess : TNExitDeliveryFailed);
+}
+
+// Another instance received the response to our notification and passed it on.
+- (void)forwardedResponse:(NSNotification *)note;
+{
+  NSDictionary *info = note.userInfo;
+  if ([self reportAction:info[@"action"]
+                    text:info[@"text"]
+                userInfo:self.postedContent.userInfo]) return;
+
+  BOOL success = [self runClickActionForContent:self.postedContent
+                                     identifier:self.postedIdentifier];
+  exit(success ? TNExitSuccess : TNExitDeliveryFailed);
+}
+
+// Passes a response to the instance that posted the notification.
+- (void)forwardResponse:(UNNotificationResponse *)response;
+{
+  NSMutableDictionary *info = [NSMutableDictionary dictionaryWithObject:response.actionIdentifier
+                                                                 forKey:@"action"];
+  NSString *text = TNUserText(response);
+  if (text != nil) info[@"text"] = text;
+  [[NSDistributedNotificationCenter defaultCenter]
+    postNotificationName:TNForwardedResponseName()
+                  object:response.notification.request.identifier
+                userInfo:info
+      deliverImmediately:YES];
 }
 
 - (BOOL)activateAppWithBundleID:(NSString *)bundleID;
@@ -1112,6 +1177,34 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
          withCompletionHandler:(void (^)(void))completionHandler;
 {
   completionHandler();
+
+  // macOS delivers a response to whichever instance of this bundle it picks, not
+  // to the one that posted the notification (julienXX/terminal-notifier#329).
+  // postedIdentifier is set before delivery, so it also covers the moment
+  // before awaitingResponse is.
+  NSString *identifier = response.notification.request.identifier;
+  BOOL waiting = self.postedIdentifier != nil;
+  BOOL ours = [identifier isEqualToString:self.postedIdentifier];
+  BOOL interactive = [response.notification.request.content.categoryIdentifier
+                       isEqualToString:TNCategoryIdentifier];
+
+  if (!ours && interactive) {
+    [self forwardResponse:response];
+    if (waiting) return; // keep waiting for our own
+    // Launched only to receive it; let the forward go out first.
+    self.launchedFromNotification = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ exit(TNExitSuccess); });
+    return;
+  }
+
+  if (!ours && waiting) {
+    // A click on a plain notification: run its action and keep waiting.
+    [self runClickActionForContent:response.notification.request.content
+                        identifier:identifier];
+    return;
+  }
+
   [self userActivatedNotification:response];
 }
 
