@@ -79,16 +79,17 @@ app:
 
 .PHONY: install
 install: app
-	@echo '==> installing to $(APPDIR)'
-	rm -rf '$(APPDIR)/$(NAME).app'
-	cp -R '$(APP)' '$(APPDIR)/'
+	@echo '==> installing to $(DESTDIR)$(APPDIR)'
+	rm -rf '$(DESTDIR)$(APPDIR)/$(NAME).app'
+	mkdir -p '$(DESTDIR)$(APPDIR)'
+	cp -R '$(APP)' '$(DESTDIR)$(APPDIR)/'
 	mkdir -p '$(DESTDIR)$(PREFIX)/bin'
-	ln -sf '$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
-	@echo '==> $(DESTDIR)$(PREFIX)/bin/$(NAME) -> $(APPDIR)/$(NAME).app'
+	ln -sf '$(DESTDIR)$(APPDIR)/$(NAME).app/Contents/MacOS/$(NAME)' '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
+	@echo '==> $(DESTDIR)$(PREFIX)/bin/$(NAME) -> $(DESTDIR)$(APPDIR)/$(NAME).app'
 
 .PHONY: uninstall
 uninstall:
-	rm -rf '$(APPDIR)/$(NAME).app'
+	rm -rf '$(DESTDIR)$(APPDIR)/$(NAME).app'
 	rm -f '$(DESTDIR)$(PREFIX)/bin/$(NAME)'
 
 # There is no API to override a notification's icon; it comes from the app
