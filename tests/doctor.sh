@@ -420,6 +420,29 @@ else
   is "-reply reports what was typed" "$answer" "hello"
   clear_all
 
+  # Two at once: macOS hands a response to whichever running copy it picks,
+  # so it has to reach the copy whose notification was answered.
+  tell "Now two notifications with reply fields, A then B. They may stack:"
+  tell "click the stack to spread them out. Reply to A only, typing:  hello A"
+  out_a="$(mktemp -t doctor-a)"
+  out_b="$(mktemp -t doctor-b)"
+  "$BIN" -title 'doctor: A' -message 'reply here' -reply 'hello A' -timeout 60 >"$out_a" 2>/dev/null &
+  waiter_a=$!
+  sleep 1
+  "$BIN" -title 'doctor: B' -message 'leave this one' -reply 'leave me' -timeout 60 >"$out_b" 2>/dev/null &
+  waiter_b=$!
+  wait "$waiter_a" 2>/dev/null
+  is "a reply reaches the notification it answers" "$(cat "$out_a")" "hello A"
+  if kill -0 "$waiter_b" 2>/dev/null; then
+    ok "the other notification keeps waiting"
+  else
+    bad "the other notification keeps waiting" "it exited with '$(cat "$out_b")'"
+  fi
+  kill "$waiter_b" 2>/dev/null
+  wait "$waiter_b" 2>/dev/null
+  rm -f "$out_a" "$out_b"
+  clear_all
+
   # Dismissal.
   tell "Now dismiss the next notification instead of clicking it"
   tell "(hover it and click the X, or swipe it away)."
